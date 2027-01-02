@@ -1,35 +1,21 @@
 --!strict
 -- ServerScriptService/Economy.luau
--- Gestionnaire central des ActionRequest client -> serveur pour StarBastionTD
+-- Routeur serveur autoritaire des ActionRequest client -> serveur pour StarBastionTD.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(ReplicatedStorage.Config.GameConfig)
-local Towers = require(ReplicatedStorage.Config.Towers)
 local Remotes = require(ReplicatedStorage.Remotes.Remotes)
 local DataManager = require(script.Parent.DataManager)
 local TowerManager = require(script.Parent.TowerManager)
 local WaveManager = require(script.Parent.WaveManager)
+local ProgressionManager = require(script.Parent.ProgressionManager)
+local QuestManager = require(script.Parent.QuestManager)
+local LeaderboardManager = require(script.Parent.LeaderboardManager)
+local PowerCardManager = require(script.Parent.PowerCardManager)
+local VoteManager = require(script.Parent.VoteManager)
 
 local Economy = {}
-
-local function rollWeightedTrait(): Towers.TraitDef
-	local total = 0
-	for _, tr in ipairs(Towers.TRAITS) do
-		total += tr.Weight
-	end
-	local roll = math.random() * total
-	local acc = 0
-	for _, tr in ipairs(Towers.TRAITS) do
-		if tr.Weight > 0 then
-			acc += tr.Weight
-			if roll <= acc then
-				return tr
-			end
-		end
-	end
-	return Towers.TRAITS_BY_ID.swift
-end
 
 local function handleAction(player: Player, action: string, payload: any): { Ok: boolean, Code: string, Data: any? }
 	local d = DataManager.Get(player)
@@ -63,156 +49,110 @@ local function handleAction(player: Player, action: string, payload: any): { Ok:
 
 	elseif action == "SellTower" then
 		local uid = if typeof(payload) == "string" then payload else ""
-		local ok, code = TowerManager.SellTower(player, uid)
-		return { Ok = ok, Code = code }
+		local ok, code, refund = TowerManager.SellTower(player, uid)
+		return { Ok = ok, Code = code, Data = refund }
 
 	elseif action == "CycleTargetMode" then
 		local uid = if typeof(payload) == "string" then payload else ""
 		local ok, code, newMode = TowerManager.CycleTargetMode(player, uid)
 		return { Ok = ok, Code = code, Data = newMode }
 
+	elseif action == "StartWaves" then
+		local started = WaveManager.BeginWaves()
+		return { Ok = started, Code = if started then "WavesStarted" else "AlreadyRunning" }
+
 	elseif action == "StartMatch" and typeof(payload) == "table" then
-		local mapId = if typeof(payload.MapId) == "string" then payload.MapId else "emerald_valley"
 		local diffId = if typeof(payload.DifficultyId) == "string" then payload.DifficultyId else "normal"
-		WaveManager.StartMatch(mapId, diffId)
-		return { Ok = true, Code = "MatchStarted" }
+		local isDaily = payload.IsDaily == true
+		if not isDaily and not d.UnlockedDifficulties[diffId] then
+			return { Ok = false, Code = "DifficultyLocked" }
+		end
+		local label = if isDaily
+			then "Lancer le Défi du jour"
+			else ("Lancer en " .. GameConfig.GetDifficulty(diffId).NameFR)
+		local ok, code = VoteManager.RequestOrExecute(player, "StartMatch", label, payload, function()
+			WaveManager.StartConfiguredMatch(diffId, isDaily)
+		end)
+		return { Ok = ok, Code = code }
 
 	elseif action == "ContinueEndless" then
-		WaveManager.ContinueEndless()
-		return { Ok = true, Code = "EndlessStarted" }
+		local ok, code = VoteManager.RequestOrExecute(player, "ContinueEndless", "Continuer en mode Infini", nil, function()
+			WaveManager.ContinueEndless()
+		end)
+		return { Ok = ok, Code = code }
 
 	elseif action == "SkipWave" then
 		WaveManager.SkipIntermission()
 		return { Ok = true, Code = "Skipped" }
 
 	elseif action == "ToggleSpeed" then
-		WaveManager.ToggleSpeed()
-		return { Ok = true, Code = "SpeedToggled" }
-
-	elseif action == "ToggleAutoSkip" then
-		WaveManager.ToggleAutoSkip()
-		return { Ok = true, Code = "AutoSkipToggled" }
-
-	elseif action == "CastOrbitalStrike" then
-		local ok, code = WaveManager.CastOrbitalStrike(player)
+		local targetLabel = if WaveManager.GetSpeedMult() == 1 then "Vitesse 2x" else "Vitesse 1x"
+		local ok, code = VoteManager.RequestOrExecute(player, "ToggleSpeed", targetLabel, nil, function()
+			WaveManager.ToggleSpeed()
+		end)
 		return { Ok = ok, Code = code }
 
+	elseif action == "RestartMatch" then
+		local ok, code = VoteManager.RequestOrExecute(player, "RestartMatch", "Nouvelle partie", nil, function()
+			WaveManager.ResetMatch()
+		end)
+		return { Ok = ok, Code = code }
+
+	elseif action == "CastVote" then
+		local approve = payload == true
+		local ok, code = VoteManager.CastVote(player, approve)
+		return { Ok = ok, Code = code }
+
+	elseif action == "PickCard" then
+		local cardId = if typeof(payload) == "string" then payload else ""
+		local ok, code = PowerCardManager.PickCard(player, cardId)
+		return { Ok = ok, Code = code }
+
+	-- === PROGRESSION : TOURS, EQUIPE, LABO, RENAISSANCE, COMPAGNONS ===
 	elseif action == "UnlockTower" then
 		local towerId = if typeof(payload) == "string" then payload else ""
-		local def = Towers.BY_ID[towerId]
-		if not def then
-			return { Ok = false, Code = "InvalidTower" }
-		end
-		if d.UnlockedTowers[towerId] then
-			return { Ok = true, Code = "AlreadyUnlocked" }
-		end
-		if d.Gems < def.UnlockGems then
-			return { Ok = false, Code = "NotEnoughGems" }
-		end
-		d.Gems -= def.UnlockGems
-		d.UnlockedTowers[towerId] = true
-		d.TowerTraits[towerId] = d.TowerTraits[towerId] or "none"
-		DataManager.MarkDirty(player)
-		DataManager.SyncClient(player)
-		return { Ok = true, Code = "TowerUnlocked" }
+		local ok, code = ProgressionManager.UnlockTower(player, towerId)
+		return { Ok = ok, Code = code }
 
-	elseif action == "RerollTrait" then
-		local towerId = if typeof(payload) == "string" then payload else ""
-		if not Towers.BY_ID[towerId] or not d.UnlockedTowers[towerId] then
-			return { Ok = false, Code = "LockedTower" }
-		end
-		if d.Gems < Towers.TRAIT_REROLL_COST then
-			return { Ok = false, Code = "NotEnoughGems" }
-		end
-		d.Gems -= Towers.TRAIT_REROLL_COST
-		local rolled = rollWeightedTrait()
-		d.TowerTraits[towerId] = rolled.Id
-		d.TraitRerolls += 1
-		DataManager.MarkDirty(player)
-		DataManager.SyncClient(player)
+	elseif action == "SetLoadout" then
+		local ok, code = ProgressionManager.SetLoadout(player, payload)
+		return { Ok = ok, Code = code }
+
+	elseif action == "BuyLabUpgrade" then
+		local upgradeId = if typeof(payload) == "string" then payload else ""
+		local ok, code = ProgressionManager.BuyLabUpgrade(player, upgradeId)
+		return { Ok = ok, Code = code }
+
+	elseif action == "DoRebirth" then
+		local ok, code = ProgressionManager.DoRebirth(player)
+		return { Ok = ok, Code = code }
+
+	elseif action == "DrawCompanion" then
+		local ok, code, data = ProgressionManager.DrawCompanion(player)
+		return { Ok = ok, Code = code, Data = data }
+
+	elseif action == "EquipCompanion" then
+		local compId = if typeof(payload) == "string" then payload else nil
+		local ok, code = ProgressionManager.EquipCompanion(player, compId)
+		return { Ok = ok, Code = code }
+
+	-- === QUETES & SERIE ===
+	elseif action == "ClaimQuest" then
+		local qid = if typeof(payload) == "string" then payload else ""
+		local ok, code, data = QuestManager.ClaimQuest(player, qid)
+		return { Ok = ok, Code = code, Data = data }
+
+	elseif action == "ClaimStreak" then
+		local ok, code, data = QuestManager.ClaimStreak(player)
+		return { Ok = ok, Code = code, Data = data }
+
+	-- === CLASSEMENTS ===
+	elseif action == "GetLeaderboards" then
 		return {
 			Ok = true,
-			Code = "TraitRolled",
-			Data = { TraitId = rolled.Id, NameFR = rolled.NameFR, NameEN = rolled.NameEN },
+			Code = "OK",
+			Data = LeaderboardManager.GetPayload(player),
 		}
-
-	elseif action == "ClaimQuest" then
-		local qId = if typeof(payload) == "string" then payload else ""
-		local qDef: GameConfig.QuestDef? = nil
-		for _, q in ipairs(GameConfig.QUESTS) do
-			if q.Id == qId then
-				qDef = q
-				break
-			end
-		end
-		if not qDef or d.ClaimedQuests[qId] then
-			return { Ok = false, Code = "InvalidQuest" }
-		end
-		local prog = 0
-		if qDef.StatKey == "TowersPlaced" then
-			prog = d.TowersPlaced
-		elseif qDef.StatKey == "EnemiesDefeated" then
-			prog = d.EnemiesDefeated
-		elseif qDef.StatKey == "BestWave" then
-			prog = d.BestWave
-		elseif qDef.StatKey == "TowersUpgraded" then
-			prog = d.TowersUpgraded
-		elseif qDef.StatKey == "TraitRerolls" then
-			prog = d.TraitRerolls
-		elseif qDef.StatKey == "Wins" then
-			prog = d.Wins
-		end
-		if prog < qDef.Target then
-			return { Ok = false, Code = "NotCompleted" }
-		end
-		d.ClaimedQuests[qId] = true
-		d.Gems += qDef.RewardGems
-		DataManager.MarkDirty(player)
-		DataManager.SyncClient(player)
-		return { Ok = true, Code = "QuestClaimed" }
-
-	elseif action == "ClaimGift" then
-		local gId = if typeof(payload) == "string" then payload else ""
-		local gDef: GameConfig.GiftDef? = nil
-		for _, g in ipairs(GameConfig.PLAYTIME_GIFTS) do
-			if g.Id == gId then
-				gDef = g
-				break
-			end
-		end
-		if not gDef or d.ClaimedGiftsSession[gId] then
-			return { Ok = false, Code = "InvalidGift" }
-		end
-		if (os.clock() - d.SessionStartTime) < gDef.RequiredSeconds then
-			return { Ok = false, Code = "NotReady" }
-		end
-		d.ClaimedGiftsSession[gId] = true
-		d.Gems += gDef.RewardGems
-		DataManager.MarkDirty(player)
-		DataManager.SyncClient(player)
-		return { Ok = true, Code = "GiftClaimed" }
-
-	elseif action == "RedeemCode" then
-		local raw = if typeof(payload) == "string" then payload else ""
-		local code = string.upper((string.gsub(raw, "^%s*(.-)%s*$", "%1")))
-		local cDef = GameConfig.PROMO_CODES[code]
-		if not cDef then
-			return { Ok = false, Code = "CodeInvalid" }
-		end
-		if d.RedeemedCodes[code] then
-			return { Ok = false, Code = "CodeUsed" }
-		end
-		d.RedeemedCodes[code] = true
-		d.Gems += cDef.Gems
-		DataManager.MarkDirty(player)
-		DataManager.SyncClient(player)
-		return { Ok = true, Code = "CodeRedeemed", Data = { DescFR = cDef.DescFR, DescEN = cDef.DescEN } }
-
-	elseif action == "SetLanguage" then
-		d.Language = if payload == "EN" then "EN" else "FR"
-		DataManager.MarkDirty(player)
-		DataManager.SyncClient(player)
-		return { Ok = true, Code = "LangUpdated" }
 	end
 
 	return { Ok = false, Code = "UnknownAction" }

@@ -1,26 +1,22 @@
 --!strict
--- ReplicatedStorage/Config/Sounds.luau
--- Table centralisée des SFX de StarBastionTD
-
-export type SoundEntry = {
-	Id: string,
-	Volume: number,
-	Pitch: number,
-}
+-- Sons verifies dans Studio (chargement et duree). Genere par ROBLOX_ATELIER/integrer.py
+export type SoundEntry = { Id: string, Volume: number, Pitch: number }
 
 local Sounds: { [string]: SoundEntry } = {
-	LaserShot = { Id = "rbxassetid://9114221895", Volume = 0.30, Pitch = 1.35 },
-	FrostCast = { Id = "rbxassetid://9114221735", Volume = 0.32, Pitch = 1.50 },
-	MortarBoom = { Id = "rbxassetid://9114225012", Volume = 0.48, Pitch = 0.85 },
-	TeslaZap = { Id = "rbxassetid://9114222045", Volume = 0.34, Pitch = 1.40 },
-	RailgunBlast = { Id = "rbxassetid://9114224609", Volume = 0.55, Pitch = 0.78 },
-	OrbitalStrike = { Id = "rbxassetid://9114225012", Volume = 0.78, Pitch = 0.68 },
-	TowerPlace = { Id = "rbxassetid://9114224721", Volume = 0.55, Pitch = 1.15 },
-	TowerUpgrade = { Id = "rbxassetid://9114224810", Volume = 0.62, Pitch = 1.20 },
-	Victory = { Id = "rbxassetid://9114224899", Volume = 0.80, Pitch = 1.05 },
-	WaveStart = { Id = "rbxassetid://9114224609", Volume = 0.48, Pitch = 1.0 },
-	UIClick = { Id = "rbxassetid://6895079853", Volume = 0.35, Pitch = 1.1 },
-	Error = { Id = "rbxassetid://9114221580", Volume = 0.45, Pitch = 0.85 },
+	Laser = { Id = "rbxassetid://6603571443", Volume = 0.5, Pitch = 1 },
+	Frost = { Id = "rbxassetid://15749927835", Volume = 0.5, Pitch = 1 },
+	Mortar = { Id = "rbxassetid://138533090376585", Volume = 0.5, Pitch = 1 },
+	Tesla = { Id = "rbxassetid://92090867642655", Volume = 0.5, Pitch = 1 },
+	Place = { Id = "rbxassetid://135549838877133", Volume = 0.5, Pitch = 1 },
+	Upgrade = { Id = "rbxassetid://112485797063762", Volume = 0.5, Pitch = 1 },
+	Wave = { Id = "rbxassetid://8255757586", Volume = 0.5, Pitch = 1 },
+	Victory = { Id = "rbxassetid://12222253", Volume = 0.5, Pitch = 1 },
+	Defeat = { Id = "rbxassetid://129285831966291", Volume = 0.5, Pitch = 1 },
+	EnemyDie = { Id = "rbxassetid://140323850218372", Volume = 0.5, Pitch = 1 },
+	Coin = { Id = "rbxassetid://135483737426662", Volume = 0.5, Pitch = 1 },
+	Click = { Id = "rbxassetid://88442833509532", Volume = 0.5, Pitch = 1 },
+	Error = { Id = "rbxassetid://91501650514390", Volume = 0.5, Pitch = 1 },
+	Musique = { Id = "rbxassetid://113554213644551", Volume = 0.18, Pitch = 1 },
 }
 
 return Sounds
